@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toyota Hilux 2010 Dashboard Simulator</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body {
+            background-color: #000000;
+            color: #ffffff;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+            margin: 0;
+        }
+
+        #dashboard {
+            width: 95vw;
+            height: 85vh;
+            background: #000000;
+            border: 2px solid #333;
+            border-radius: 15px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-shadow: 0 0 40px rgba(0,0,0,1);
+            position: relative;
+        }
+
+        .gauges-container {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            flex: 1;
+        }
+
+        .gauge {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .gauge-label {
+            position: absolute;
+            bottom: 30px;
+            font-size: 1.2rem;
+            color: #555;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .center-hud {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+
+        #gear-indicator {
+            font-size: 8rem;
+            font-weight: bold;
+            color: #33ff33;
+            text-shadow: 0 0 20px rgba(51, 255, 51, 0.4);
+            line-height: 1;
+        }
+
+        #speed-readout {
+            font-size: 5rem;
+            color: #fff;
+            text-shadow: 0 0 10px rgba(255,255,255,0.2);
+        }
+
+        .unit {
+            font-size: 1.5rem;
+            color: #777;
+            margin-left: 10px;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 60px;
+            padding: 20px;
+            background: #000;
+            border-top: 1px solid #222;
+        }
+
+        .pedal {
+            width: 90px;
+            height: 140px;
+            background: #111;
+            border: 2px solid #333;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            padding-bottom: 10px;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        .pedal:active, .pedal.active {
+            transform: translateY(8px);
+            background: #222;
+            box-shadow: inset 0 0 15px #ff3300;
+        }
+
+        .pedal-label {
+            font-size: 1.2rem;
+            color: #666;
+            margin-top: auto;
+        }
+
+        .gear-btn {
+            background: #111;
+            color: #fff;
+            border: 1px solid #333;
+            padding: 15px 25px;
+            font-size: 1.5rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.1s;
+        }
+
+        .gear-btn:hover {
+            background: #222;
+        }
+
+        .gear-btn.active {
+            background: #ff3300;
+            border-color: #ff3300;
+            box-shadow: 0 0 15px rgba(255, 51, 0, 0.6);
+            color: #000;
+            font-weight: bold;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="dashboard">
+        <div class="gauges-container">
+            <div class="gauge" id="rpm-gauge">
+                <canvas id="rpm-canvas" width="300" height="300"></canvas>
+                <div class="gauge-label">RPM</div>
+            </div>
+
+            <div class="center-hud">
+                <div id="gear-indicator">N</div>
+                <div><span id="speed-readout">0</span><span class="unit">KM/H</span></div>
+            </div>
+
+            <div class="gauge" id="temp-gauge">
+                <canvas id="temp-canvas" width="300" height="300"></canvas>
+                <div class="gauge-label">TEMP</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <div class="pedal" id="throttle-pedal">
+                <span class="pedal-label">GAS</span>
+            </div>
+            
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <button class="gear-btn" onclick="setGear('R')">R</button>
+                <button class="gear-btn active" id="btn-N" onclick="setGear('N')">N</button>
+                <button class="gear-btn" onclick="setGear(1)">1</button>
+                <button class="gear-btn" onclick="setGear(2)">2</button>
+                <button class="gear-btn" onclick="setGear(3)">3</button>
+                <button class="gear-btn" onclick="setGear(4)">4</button>
+                <button class="gear-btn" onclick="setGear(5)">5</button>
+            </div>
+
+            <div class="pedal" id="brake-pedal">
+                <span class="pedal-label">BRK</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let rpm = 800;
+        let targetRpm = 800;
+        let speed = 0;
+        let gear = 'N';
+        let temp = 90;
+        let throttle = 0;
+        let braking = false;
+
+        let audioCtx = null;
+        let engineOsc = null;
+        let engineGain = null;
+        let isEngineRunning = false;
+
+        const gearRatios = {
+            'R': -3,
+            'N': 0,
+            1: 15,
+            2: 25,
+            3: 40,
+            4: 60,
+            5: 85
+        };
+
+        const rpmCanvas = document.getElementById('rpm-canvas');
+        const rpmCtx = rpmCanvas.getContext('2d');
+        const tempCanvas = document.getElementById('temp-canvas');
+        const tempCtx = tempCanvas.getContext('2d');
+
+        function drawGauge(ctx, value, min, max, startAngle, endAngle, color) {
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            const centerX = ctx.canvas.width / 2;
+            const centerY = ctx.canvas.height / 2;
+            const radius = 130;
+
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 12;
+            ctx.stroke();
+
+            const percentage = (value - min) / (max - min);
+            const currentAngle = startAngle + (endAngle - startAngle) * Math.max(0, Math.min(1, percentage));
+
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, startAngle, currentAngle);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 12;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 10;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            const angle = startAngle + (endAngle - startAngle) * percentage;
+            const needleLength = radius - 15;
+            const needleX = centerX + needleLength * Math.cos(angle);
+            const needleY = centerY + needleLength * Math.sin(angle);
+
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.lineTo(needleX, needleY);
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 12, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+        }
+
+        const throttlePedal = document.getElementById('throttle-pedal');
+        const brakePedal = document.getElementById('brake-pedal');
+
+        throttlePedal.addEventListener('mousedown', () => throttle = 1);
+        throttlePedal.addEventListener('mouseup', () => throttle = 0);
+        throttlePedal.addEventListener('mouseleave', () => throttle = 0);
+        throttlePedal.addEventListener('touchstart', (e) => { e.preventDefault(); throttle = 1; });
+        throttlePedal.addEventListener('touchend', () => throttle = 0);
+
+        brakePedal.addEventListener('mousedown', () => braking = true);
+        brakePedal.addEventListener('mouseup', () => braking = false);
+        brakePedal.addEventListener('mouseleave', () => braking = false);
+        brakePedal.addEventListener('touchstart', (e) => { e.preventDefault(); braking = true; });
+        brakePedal.addEventListener('touchend', () => braking = false);
+
+        function setGear(selectedGear) {
+            gear = selectedGear;
+            document.querySelectorAll('.gear-btn').forEach(btn => btn.classList.remove('active'));
+            if (gear === 'N') {
+                document.getElementById('btn-N').classList.add('active');
+            } else {
+                document.querySelector(`button[onclick="setGear('${gear}')"]`).classList.add('active');
+            }
+        }
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (!isEngineRunning) {
+                engineOsc = audioCtx.createOscillator();
+                engineGain = audioCtx.createGain();
+
+                engineOsc.type = 'sawtooth';
+                engineOsc.frequency.setValueAtTime(40, audioCtx.currentTime);
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(150, audioCtx.currentTime);
+
+                engineGain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+
+                engineOsc.connect(filter);
+                filter.connect(engineGain);
+                engineGain.connect(audioCtx.destination);
+
+                engineOsc.start();
+                isEngineRunning = true;
+            }
+        }
+
+        function updateAudio() {
+            if (!isEngineRunning || !engineOsc || !audioCtx) return;
+
+            const freq = 40 + (rpm / 6000) * 260;
+            engineOsc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.1);
+
+            const volume = throttle > 0 ? 0.15 : 0.05;
+            engineGain.gain.setTargetAtTime(volume, audioCtx.currentTime, 0.05);
+        }
+
+        function loop() {
+            if (throttle > 0) {
+                initAudio();
+                targetRpm = Math.min(6500, targetRpm + 150);
+                if (targetRpm >= 6000) {
+                    if (Math.floor(Date.now() / 100) % 2 === 0) {
+                        targetRpm = 5800;
+                    }
+                }
+            } else {
+                targetRpm = Math.max(800, targetRpm - 100);
+            }
+
+            rpm += (targetRpm - rpm) * 0.1;
+
+            if (gear !== 'N') {
+                const maxSpeedForGear = gearRatios[gear] * (rpm / 1000);
+                if (throttle > 0) {
+                    speed += (maxSpeedForGear - speed) * 0.05;
+                } else if (braking) {
+                    speed = Math.max(0, speed - 2);
+                } else {
+                    speed = Math.max(0, speed - 0.2);
+                }
+            } else {
+                if (braking) speed = Math.max(0, speed - 1);
+                else speed = Math.max(0, speed - 0.1);
+            }
+
+            if (throttle > 0 && temp < 110) temp += 0.01;
+            else if (temp > 90) temp -= 0.005;
+
+            drawGauge(rpmCtx, rpm, 0, 7000, Math.PI * 0.8, Math.PI * 2.2, '#ff3300');
+            drawGauge(tempCtx, temp, 60, 130, Math.PI * 0.8, Math.PI * 2.2, '#3399ff');
+
+            document.getElementById('speed-readout').innerText = Math.floor(Math.abs(speed));
+            document.getElementById('gear-indicator').innerText = gear;
+
+            updateAudio();
+
+            requestAnimationFrame(loop);
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowUp' || e.key === 'w') throttle = 1;
+            if (e.key === 'ArrowDown' || e.key === 's') braking = true;
+            if (e.key >= '1' && e.key <= '5') setGear(parseInt(e.key));
+            if (e.key === 'n' || e.key === 'N') setGear('N');
+            if (e.key === 'r' || e.key === 'R') setGear('R');
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowUp' || e.key === 'w') throttle = 0;
+            if (e.key === 'ArrowDown' || e.key === 's') braking = false;
+        });
+
+        loop();
+
+    </script>
+</body>
+</html>
